@@ -1,0 +1,23 @@
+<resources>
+    <string name="app_name">EarnHub</string>
+    <string name="auth_headline">Earn Coins.\nControl Everything.</string>
+    <string name="auth_subtitle">Complete daily tasks, track coin rewards in real time, and manage payouts through a full-control Admin Panel.</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_out">Sign Out</string>
+    <string name="panel_user">User</string>
+    <string name="panel_admin">Admin</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_tasks">Tasks</string>
+    <string name="tab_wallet">Wallet</string>
+    <string name="tab_profile">Profile</string>
+    <string name="tab_overview">Overview</string>
+    <string name="tab_approvals">Approvals</string>
+    <string name="tab_users">Users</string>
+    <string name="cd_brand_logo">EarnHub Logo</string>
+    <string name="cd_auth_artwork">EarnHub rewards illustration</string>
+    <string name="cd_wallet_artwork">Wallet hero card texture</string>
+    <string name="maintenance_title">Maintenance Mode Active</string>
+    <string name="maintenance_subtitle">Task claims and withdrawals are temporarily paused by the admin.</string>
+    <string name="suspended_title">Account Suspended</string>
+    <string name="suspended_subtitle">Your account has been paused by an administrator. Contact support for help.</string>
+</resources>

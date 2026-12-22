@@ -1,0 +1,153 @@
+{
+  "entities": {
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Global earning app settings controlled by Admin.",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string", "description": "Display name of the earning platform." },
+        "announcement": { "type": "string", "description": "Live announcement banner shown to users." },
+        "coinRatePerUnit": { "type": "number", "description": "Number of coins equivalent to 1 unit of currency." },
+        "currencySymbol": { "type": "string", "description": "Currency symbol used for display (e.g. ₹ or $)." },
+        "minWithdrawalCoins": { "type": "integer", "description": "Minimum coins required to submit a withdrawal request." },
+        "dailyBonusCoins": { "type": "integer", "description": "Daily check-in reward coins." },
+        "maintenanceMode": { "type": "boolean", "description": "When true, pauses user claims and withdrawals." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
+      },
+      "required": ["appName", "coinRatePerUnit", "currencySymbol", "minWithdrawalCoins", "dailyBonusCoins", "maintenanceMode", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted administrator membership document.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "description": "Optional admin email." },
+        "addedBy": { "type": "string", "description": "UID of admin who granted access." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["addedBy", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile, coin wallet state, and account status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "Display name." },
+        "email": { "type": "string", "description": "Google email (PII)." },
+        "photoUrl": { "type": "string", "description": "Optional avatar URL." },
+        "coins": { "type": "integer", "description": "Current available coin balance." },
+        "totalEarned": { "type": "integer", "description": "Cumulative coins earned." },
+        "totalWithdrawn": { "type": "integer", "description": "Cumulative coins approved for payout." },
+        "tasksCompleted": { "type": "integer", "description": "Count of approved task completions." },
+        "accountStatus": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"], "description": "User account standing." },
+        "lastCheckInDate": { "type": "string", "description": "Last daily bonus claim date (YYYY-MM-DD)." },
+        "payoutNote": { "type": "string", "description": "Saved payout handle such as UPI ID or PayPal email." },
+        "lastClaimId": { "type": "string", "description": "Most recent instant claim ID used for atomic rule verification." },
+        "lastWithdrawalId": { "type": "string", "description": "Most recent withdrawal ID used for atomic rule verification." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "displayName", "email", "coins", "totalEarned", "totalWithdrawn", "tasksCompleted", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "EarningTask": {
+      "title": "EarningTask",
+      "description": "Admin-managed earning task offered to users.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Short task title." },
+        "description": { "type": "string", "description": "Task instructions." },
+        "category": { "type": "string", "enum": ["WATCH", "QUIZ", "SURVEY", "SOCIAL", "DAILY", "REFERRAL"], "description": "Task category." },
+        "rewardCoins": { "type": "integer", "description": "Coins rewarded on approval." },
+        "actionLabel": { "type": "string", "description": "Call-to-action button label." },
+        "externalUrl": { "type": "string", "description": "Optional https/http URL for task." },
+        "active": { "type": "boolean", "description": "Whether task is visible and claimable." },
+        "autoApprove": { "type": "boolean", "description": "If true, credits instantly; if false, requires admin review." },
+        "createdBy": { "type": "string", "description": "Admin UID who created this task." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["title", "description", "category", "rewardCoins", "actionLabel", "active", "autoApprove", "createdBy", "createdAt", "updatedAt"]
+    },
+    "TaskClaim": {
+      "title": "TaskClaim",
+      "description": "User claim submission for an earning task. Document ID is {userId}_{taskId}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Claiming user UID." },
+        "userEmail": { "type": "string", "description": "Optional user email snapshot." },
+        "userName": { "type": "string", "description": "User display name snapshot." },
+        "taskId": { "type": "string", "description": "Referenced task ID." },
+        "taskTitle": { "type": "string", "description": "Task title snapshot." },
+        "rewardCoins": { "type": "integer", "description": "Reward amount matching task definition." },
+        "proofNote": { "type": "string", "description": "Optional user note or quiz answer." },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"], "description": "Review state." },
+        "adminNote": { "type": "string", "description": "Optional reviewer note." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "userName", "taskId", "taskTitle", "rewardCoins", "status", "createdAt", "updatedAt"]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "User payout request debited atomically from coin balance.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Requesting user UID." },
+        "userEmail": { "type": "string", "description": "Optional user email snapshot." },
+        "userName": { "type": "string", "description": "User display name snapshot." },
+        "coins": { "type": "integer", "description": "Coins requested for payout." },
+        "payoutMethod": { "type": "string", "enum": ["UPI", "PAYPAL", "BANK", "GIFT_CARD"], "description": "Selected payout channel." },
+        "payoutDestination": { "type": "string", "description": "UPI ID, email, or account label." },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"], "description": "Payout review status." },
+        "adminNote": { "type": "string", "description": "Optional admin note or payout reference." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "userName", "coins", "payoutMethod", "payoutDestination", "status", "createdAt", "updatedAt"]
+    },
+    "CoinTransaction": {
+      "title": "CoinTransaction",
+      "description": "Immutable coin ledger entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Target user UID." },
+        "type": { "type": "string", "enum": ["DAILY_BONUS", "TASK_REWARD", "WITHDRAWAL_REQUEST", "WITHDRAWAL_REFUND", "ADMIN_ADJUSTMENT"], "description": "Ledger event category." },
+        "title": { "type": "string", "description": "Short ledger description." },
+        "coinsDelta": { "type": "integer", "description": "Positive for credit, negative for debit." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp." }
+      },
+      "required": ["userId", "type", "title", "coinsDelta", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Global earning settings document stored at /app_config/global."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Admin role grant records."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile and coin wallet state."
+    },
+    "/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/EarningTask" },
+      "description": "Admin-managed earning tasks."
+    },
+    "/claims/{claimId}": {
+      "schema": { "$ref": "#/entities/TaskClaim" },
+      "description": "User task completion claims with deterministic ID {userId}_{taskId}."
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/WithdrawalRequest" },
+      "description": "User withdrawal requests reviewed by Admin."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/CoinTransaction" },
+      "description": "Immutable coin transaction history."
+    }
+  }
+}

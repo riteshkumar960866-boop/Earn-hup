@@ -1,0 +1,6 @@
+{
+  "name": "EarnHub",
+  "description": "Task-based earning and rewards app with a User Panel and a full-control Admin Panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

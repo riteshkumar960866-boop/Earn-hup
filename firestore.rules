@@ -1,0 +1,349 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn()
+        && ('email_verified' in request.auth.token)
+        && request.auth.token.email_verified == true
+        && ('email' in request.auth.token)
+        && request.auth.token.email == 'shopbc2@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isNotMaintenance() {
+      return !exists(/databases/$(database)/documents/app_config/global)
+        || get(/databases/$(database)/documents/app_config/global).data.maintenanceMode == false;
+    }
+
+    function isActiveUser(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid))
+        && get(/databases/$(database)/documents/users/$(uid)).data.accountStatus == 'ACTIVE';
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidAppConfig(data) {
+      return data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 50
+        && (!('announcement' in data) || (data.announcement is string && data.announcement.size() <= 300))
+        && (data.coinRatePerUnit is int || data.coinRatePerUnit is float) && data.coinRatePerUnit > 0 && data.coinRatePerUnit <= 100000
+        && data.currencySymbol is string && data.currencySymbol.size() >= 1 && data.currencySymbol.size() <= 6
+        && data.minWithdrawalCoins is int && data.minWithdrawalCoins >= 1 && data.minWithdrawalCoins <= 1000000
+        && data.dailyBonusCoins is int && data.dailyBonusCoins >= 0 && data.dailyBonusCoins <= 10000
+        && data.maintenanceMode is bool
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminRecord(data) {
+      return (!('email' in data) || (data.email is string && data.email.size() <= 120))
+        && data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128
+        && isValidTimestamp(data.createdAt);
+    }
+
+    function isValidUser(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.email is string && data.email.size() <= 120
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.coins is int && data.coins >= 0 && data.coins <= 100000000
+        && data.totalEarned is int && data.totalEarned >= 0 && data.totalEarned <= 100000000
+        && data.totalWithdrawn is int && data.totalWithdrawn >= 0 && data.totalWithdrawn <= 100000000
+        && data.tasksCompleted is int && data.tasksCompleted >= 0 && data.tasksCompleted <= 1000000
+        && data.accountStatus in ['ACTIVE', 'SUSPENDED']
+        && (!('lastCheckInDate' in data) || (data.lastCheckInDate is string && data.lastCheckInDate.size() <= 10))
+        && (!('payoutNote' in data) || (data.payoutNote is string && data.payoutNote.size() <= 120))
+        && (!('lastClaimId' in data) || (data.lastClaimId is string && data.lastClaimId.size() <= 128))
+        && (!('lastWithdrawalId' in data) || (data.lastWithdrawalId is string && data.lastWithdrawalId.size() <= 128))
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTask(data) {
+      return data.title is string && data.title.size() >= 3 && data.title.size() <= 80
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 400
+        && data.category in ['WATCH', 'QUIZ', 'SURVEY', 'SOCIAL', 'DAILY', 'REFERRAL']
+        && data.rewardCoins is int && data.rewardCoins >= 1 && data.rewardCoins <= 10000
+        && data.actionLabel is string && data.actionLabel.size() >= 2 && data.actionLabel.size() <= 30
+        && (!('externalUrl' in data) || (data.externalUrl is string && data.externalUrl.size() <= 300))
+        && data.active is bool
+        && data.autoApprove is bool
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidClaim(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 120))
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && data.taskId is string && isValidId(data.taskId)
+        && data.taskTitle is string && data.taskTitle.size() >= 1 && data.taskTitle.size() <= 80
+        && data.rewardCoins is int && data.rewardCoins >= 1 && data.rewardCoins <= 10000
+        && (!('proofNote' in data) || (data.proofNote is string && data.proofNote.size() <= 300))
+        && data.status in ['PENDING', 'APPROVED', 'REJECTED']
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 200))
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWithdrawal(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 120))
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && data.coins is int && data.coins >= 1 && data.coins <= 10000000
+        && data.payoutMethod in ['UPI', 'PAYPAL', 'BANK', 'GIFT_CARD']
+        && data.payoutDestination is string && data.payoutDestination.size() >= 3 && data.payoutDestination.size() <= 120
+        && data.status in ['PENDING', 'APPROVED', 'REJECTED']
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 200))
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTransaction(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+        && data.type in ['DAILY_BONUS', 'TASK_REWARD', 'WITHDRAWAL_REQUEST', 'WITHDRAWAL_REFUND', 'ADMIN_ADJUSTMENT']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.coinsDelta is int && data.coinsDelta >= -10000000 && data.coinsDelta <= 10000000
+        && isValidTimestamp(data.createdAt);
+    }
+
+    // --- 1. GLOBAL APP CONFIG ---
+    match /app_config/{configId} {
+      allow get: if isSignedIn() && configId == 'global';
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && configId == 'global'
+        && isValidAppConfig(incoming())
+        && incoming().keys().hasAll(['appName', 'coinRatePerUnit', 'currencySymbol', 'minWithdrawalCoins', 'dailyBonusCoins', 'maintenanceMode', 'updatedAt'])
+        && incoming().keys().hasOnly(['appName', 'announcement', 'coinRatePerUnit', 'currencySymbol', 'minWithdrawalCoins', 'dailyBonusCoins', 'maintenanceMode', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // --- 2. ADMINS DIRECTORY ---
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(adminUid)
+        && isValidAdminRecord(incoming())
+        && incoming().addedBy == request.auth.uid
+        && incoming().keys().hasAll(['addedBy', 'createdAt'])
+        && incoming().keys().hasOnly(['email', 'addedBy', 'createdAt']);
+      allow update: if isAdmin()
+        && isValidId(adminUid)
+        && isValidAdminRecord(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().addedBy == existing().addedBy
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email']);
+      allow delete: if isAdmin() && isValidId(adminUid);
+    }
+
+    // --- 3. USERS & WALLETS (PII ISOLATED) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().coins == 0
+        && incoming().totalEarned == 0
+        && incoming().totalWithdrawn == 0
+        && incoming().tasksCompleted == 0
+        && incoming().accountStatus == 'ACTIVE'
+        && incoming().keys().hasAll(['userId', 'displayName', 'email', 'coins', 'totalEarned', 'totalWithdrawn', 'tasksCompleted', 'accountStatus', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'coins', 'totalEarned', 'totalWithdrawn', 'tasksCompleted', 'accountStatus', 'lastCheckInDate', 'payoutNote', 'lastClaimId', 'lastWithdrawalId', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'coins', 'totalEarned', 'totalWithdrawn', 'tasksCompleted', 'accountStatus', 'payoutNote', 'updatedAt'])) ||
+          (isOwner(userId) && existing().accountStatus == 'ACTIVE' && (
+            // Action: Edit profile / payout destination
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'payoutNote', 'updatedAt']) ||
+            // Action: Claim daily check-in bonus
+            (isNotMaintenance()
+              && incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'totalEarned', 'lastCheckInDate', 'updatedAt'])
+              && ('lastCheckInDate' in incoming())
+              && incoming().lastCheckInDate.size() == 10
+              && incoming().lastCheckInDate != (('lastCheckInDate' in existing()) ? existing().lastCheckInDate : '')
+              && exists(/databases/$(database)/documents/app_config/global)
+              && get(/databases/$(database)/documents/app_config/global).data.dailyBonusCoins > 0
+              && incoming().coins == existing().coins + get(/databases/$(database)/documents/app_config/global).data.dailyBonusCoins
+              && incoming().totalEarned == existing().totalEarned + get(/databases/$(database)/documents/app_config/global).data.dailyBonusCoins) ||
+            // Action: Instant auto-approved task claim batch
+            (isNotMaintenance()
+              && incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'totalEarned', 'tasksCompleted', 'lastClaimId', 'updatedAt'])
+              && ('lastClaimId' in incoming())
+              && isValidId(incoming().lastClaimId)
+              && !exists(/databases/$(database)/documents/claims/$(incoming().lastClaimId))
+              && getAfter(/databases/$(database)/documents/claims/$(incoming().lastClaimId)).data.userId == request.auth.uid
+              && getAfter(/databases/$(database)/documents/claims/$(incoming().lastClaimId)).data.status == 'APPROVED'
+              && incoming().coins == existing().coins + getAfter(/databases/$(database)/documents/claims/$(incoming().lastClaimId)).data.rewardCoins
+              && incoming().totalEarned == existing().totalEarned + getAfter(/databases/$(database)/documents/claims/$(incoming().lastClaimId)).data.rewardCoins
+              && incoming().tasksCompleted == existing().tasksCompleted + 1) ||
+            // Action: Withdrawal request debit batch
+            (isNotMaintenance()
+              && incoming().diff(existing()).affectedKeys().hasOnly(['coins', 'lastWithdrawalId', 'updatedAt'])
+              && ('lastWithdrawalId' in incoming())
+              && isValidId(incoming().lastWithdrawalId)
+              && !exists(/databases/$(database)/documents/withdrawals/$(incoming().lastWithdrawalId))
+              && getAfter(/databases/$(database)/documents/withdrawals/$(incoming().lastWithdrawalId)).data.userId == request.auth.uid
+              && getAfter(/databases/$(database)/documents/withdrawals/$(incoming().lastWithdrawalId)).data.status == 'PENDING'
+              && existing().coins - incoming().coins == getAfter(/databases/$(database)/documents/withdrawals/$(incoming().lastWithdrawalId)).data.coins
+              && incoming().coins >= 0)
+          ))
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // --- 4. EARNING TASKS ---
+    match /tasks/{taskId} {
+      allow get: if isSignedIn() && isValidId(taskId) && (existing().active == true || isAdmin());
+      allow list: if isSignedIn() && (existing().active == true || isAdmin());
+
+      allow create: if isAdmin()
+        && isValidId(taskId)
+        && isValidTask(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().keys().hasAll(['title', 'description', 'category', 'rewardCoins', 'actionLabel', 'active', 'autoApprove', 'createdBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['title', 'description', 'category', 'rewardCoins', 'actionLabel', 'externalUrl', 'active', 'autoApprove', 'createdBy', 'createdAt', 'updatedAt']);
+
+      allow update: if isAdmin()
+        && isValidId(taskId)
+        && isValidTask(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'rewardCoins', 'actionLabel', 'externalUrl', 'active', 'autoApprove', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(taskId);
+    }
+
+    // --- 5. TASK CLAIMS (Deterministic ID: {userId}_{taskId}) ---
+    match /claims/{claimId} {
+      allow get: if isSignedIn() && isValidId(claimId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn()
+        && isValidId(claimId)
+        && isValidClaim(incoming())
+        && incoming().userId == request.auth.uid
+        && claimId == request.auth.uid + '_' + incoming().taskId
+        && incoming().keys().hasAll(['userId', 'userName', 'taskId', 'taskTitle', 'rewardCoins', 'status', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['userId', 'userEmail', 'userName', 'taskId', 'taskTitle', 'rewardCoins', 'proofNote', 'status', 'adminNote', 'createdAt', 'updatedAt'])
+        && isNotMaintenance()
+        && isActiveUser(request.auth.uid)
+        && exists(/databases/$(database)/documents/tasks/$(incoming().taskId))
+        && get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.active == true
+        && incoming().rewardCoins == get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.rewardCoins
+        && (
+          (incoming().status == 'APPROVED'
+            && get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.autoApprove == true
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.coins == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.coins + incoming().rewardCoins) ||
+          (incoming().status == 'PENDING'
+            && get(/databases/$(database)/documents/tasks/$(incoming().taskId)).data.autoApprove == false)
+        );
+
+      allow update: if isAdmin()
+        && isValidId(claimId)
+        && isValidClaim(incoming())
+        && incoming().userId == existing().userId
+        && incoming().taskId == existing().taskId
+        && incoming().rewardCoins == existing().rewardCoins
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(claimId);
+    }
+
+    // --- 6. WITHDRAWAL REQUESTS ---
+    match /withdrawals/{withdrawalId} {
+      allow get: if isSignedIn() && isValidId(withdrawalId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn()
+        && isValidId(withdrawalId)
+        && isValidWithdrawal(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'PENDING'
+        && incoming().keys().hasAll(['userId', 'userName', 'coins', 'payoutMethod', 'payoutDestination', 'status', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['userId', 'userEmail', 'userName', 'coins', 'payoutMethod', 'payoutDestination', 'status', 'adminNote', 'createdAt', 'updatedAt'])
+        && isNotMaintenance()
+        && isActiveUser(request.auth.uid)
+        && exists(/databases/$(database)/documents/app_config/global)
+        && incoming().coins >= get(/databases/$(database)/documents/app_config/global).data.minWithdrawalCoins
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.coins >= incoming().coins
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.coins == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.coins - incoming().coins;
+
+      allow update: if isAdmin()
+        && isValidId(withdrawalId)
+        && isValidWithdrawal(incoming())
+        && incoming().userId == existing().userId
+        && incoming().coins == existing().coins
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(withdrawalId);
+    }
+
+    // --- 7. IMMUTABLE COIN TRANSACTION LEDGER ---
+    match /transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().keys().hasAll(['userId', 'type', 'title', 'coinsDelta', 'createdAt'])
+        && incoming().keys().hasOnly(['userId', 'type', 'title', 'coinsDelta', 'createdAt'])
+        && (
+          isAdmin() ||
+          (incoming().userId == request.auth.uid && incoming().type in ['DAILY_BONUS', 'TASK_REWARD', 'WITHDRAWAL_REQUEST'])
+        );
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(txId);
+    }
+  }
+}
